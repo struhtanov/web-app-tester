@@ -24,7 +24,7 @@ describe("run API", () => {
       expect(response.status).toBe(200);
       expect(response.headers["content-type"]).toContain("text/html");
       expect(response.text).toContain("Web App Explorer");
-      expect(response.text).toContain("/app.js");
+      expect(response.text).toContain("src/main.tsx");
     } finally {
       await closeServer(server);
     }
@@ -45,6 +45,22 @@ describe("run API", () => {
     }
   });
 
+  it("validates create-run agent modes", async () => {
+    const { baseUrl, server } = await createTestApp();
+
+    try {
+      const response = await request(baseUrl).post("/runs").send({
+        url: "https://example.com",
+        agentMode: "unknown"
+      });
+
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe("Invalid request body");
+    } finally {
+      await closeServer(server);
+    }
+  });
+
   it("creates a run, exposes SSE events, serves screenshots, and returns the report", async () => {
     const { baseUrl, server } = await createTestApp();
 
@@ -52,6 +68,7 @@ describe("run API", () => {
       const createResponse = await request(baseUrl).post("/runs").send({
         url: "https://example.com",
         description: "Example public SPA",
+        agentMode: "legacy",
         maxSteps: 5,
         maxScreens: 2
       });
@@ -65,10 +82,12 @@ describe("run API", () => {
       expect(eventResponse.text).toContain("event: run_started");
       expect(eventResponse.text).toContain("event: screenshot");
       expect(eventResponse.text).toContain("event: run_finished");
+      expect(eventResponse.text).toContain("Fake exploration complete.");
 
       const reportResponse = await request(baseUrl).get(`/runs/${runId}/report`);
       expect(reportResponse.status).toBe(200);
       expect(reportResponse.body.status).toBe("completed");
+      expect(reportResponse.body.agentMode).toBe("legacy");
       expect(reportResponse.body.visitedScreens).toHaveLength(1);
       expect(reportResponse.body.summary).toBe("Fake exploration complete.");
 
@@ -122,12 +141,20 @@ async function createTestApp() {
       await runStore.persistReport(run.runId);
       runStore.appendEvent(run.runId, "run_finished", {
         runId: run.runId,
+        summary: run.report.summary,
         reportUrl: `/runs/${run.runId}/report`
       });
     }
   };
 
-  const server = createServer(createApp({ runStore, runExecutor }));
+  const staticDir = path.join(runsDir, "client-dist");
+  await fs.mkdir(staticDir);
+  await fs.writeFile(
+    path.join(staticDir, "index.html"),
+    '<!doctype html><html><head><title>Web App Explorer</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>'
+  );
+
+  const server = createServer(createApp({ runStore, runExecutor, staticDir }));
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
   });

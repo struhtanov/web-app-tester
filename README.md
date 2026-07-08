@@ -4,9 +4,14 @@ Local Node.js/TypeScript service that explores public SPAs with Playwright Chrom
 
 Docker support exists, but the current development flow is local-first.
 
+The repo is split into two workspace packages:
+
+- `server/`: Express API, Playwright automation, OpenAI integration, SQLite run storage.
+- `client/`: Vite + React + Tailwind UI with shadcn-style components.
+
 ## Client
 
-Open `http://localhost:3000` in a browser. The client lets you create a run, watch the SSE timeline, see screenshots as they arrive, and open the final report.
+Open `http://localhost:3000` in a browser. The client lets you create a run, watch the SSE chat stream, see screenshots as they arrive, and open the final report.
 
 ## API
 
@@ -40,7 +45,9 @@ npm run dev
 
 `setup:browsers` uses `PLAYWRIGHT_BROWSERS_PATH=0`, so Chromium is installed into the project dependency tree instead of the user-level Playwright cache.
 
-If you run `src/index.ts` directly from WebStorm, use the project root as the working directory when possible. The server also resolves `public/` relative to the entrypoint, so the client should still be served even if WebStorm chooses a different working directory.
+`npm run dev` builds the client once, starts the Express server from the `server` workspace, and serves `client/dist`. For client-only UI work, run `npm run client:dev` and keep the server running on port `3000`; Vite proxies API calls to Express.
+
+If you run `server/src/index.ts` directly from WebStorm, use the repository root as the working directory when possible. The server resolves the workspace root and serves `client/dist` by default.
 
 Set `OPENAI_API_KEY` before running real explorations:
 
@@ -64,6 +71,8 @@ npm run build
 OPENAI_API_KEY=... npm start
 ```
 
+`npm start` has a `prestart` hook that builds the Vite client before launching the server.
+
 Optional environment variables:
 
 - `OPENAI_MODEL`, default `gpt-5.5`
@@ -75,7 +84,7 @@ Optional environment variables:
 ## Local Testing
 
 ```bash
-npm run typecheck
+npm run check
 npm test
 ```
 

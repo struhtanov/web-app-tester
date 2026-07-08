@@ -39,9 +39,11 @@ describe("loadConfig", () => {
     process.env.OPENAI_MODEL = "model-from-shell";
 
     const projectRoot = await fs.mkdtemp(path.join(os.tmpdir(), "web-explorer-config-"));
-    await fs.mkdir(path.join(projectRoot, "public"));
-    await fs.mkdir(path.join(projectRoot, "src"));
+    await fs.mkdir(path.join(projectRoot, "client"), { recursive: true });
+    await fs.mkdir(path.join(projectRoot, "server", "src"), { recursive: true });
     await fs.writeFile(path.join(projectRoot, "package.json"), "{}");
+    await fs.writeFile(path.join(projectRoot, "client", "package.json"), "{}");
+    await fs.writeFile(path.join(projectRoot, "server", "package.json"), "{}");
     await fs.writeFile(
       path.join(projectRoot, ".env"),
       [
@@ -54,7 +56,7 @@ describe("loadConfig", () => {
     );
     await fs.writeFile(path.join(projectRoot, ".env.local"), "OPENAI_API_KEY=from-local\nPORT=4567\n");
 
-    const entryModuleUrl = pathToFileURL(path.join(projectRoot, "src", "index.ts")).href;
+    const entryModuleUrl = pathToFileURL(path.join(projectRoot, "server", "src", "index.ts")).href;
     const config = loadConfig(entryModuleUrl);
 
     expect(process.env.OPENAI_API_KEY).toBe("from-local");

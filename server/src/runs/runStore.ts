@@ -26,6 +26,7 @@ interface RunRow {
   status: RunStatus;
   url: string;
   description: string | null;
+  agent_mode?: string | null;
   max_steps: number;
   max_screens: number;
   output_dir: string;
@@ -62,6 +63,10 @@ export class RunStore {
   }
 
   async createRun(input: CreateRunInput): Promise<ExplorerRun> {
+    const normalizedInput: CreateRunInput = {
+      ...input,
+      agentMode: input.agentMode ?? "computer"
+    };
     const runId = `run_${crypto.randomUUID().replaceAll("-", "")}`;
     const createdAt = new Date().toISOString();
     const outputDir = path.join(this.runsDir, runId);
@@ -71,8 +76,9 @@ export class RunStore {
     const report: RunReport = {
       runId,
       status: "queued",
-      url: input.url,
-      description: input.description,
+      url: normalizedInput.url,
+      description: normalizedInput.description,
+      agentMode: normalizedInput.agentMode,
       visitedScreens: [],
       actions: [],
       consoleErrors: [],
@@ -85,7 +91,7 @@ export class RunStore {
     const run: ExplorerRun = {
       runId,
       status: "queued",
-      input,
+      input: normalizedInput,
       outputDir,
       createdAt,
       report
@@ -99,7 +105,7 @@ export class RunStore {
       nextEventId: 1
     });
 
-    this.appendEvent(runId, "run_queued", { runId, url: input.url });
+    this.appendEvent(runId, "run_queued", { runId, url: normalizedInput.url });
     return run;
   }
 
@@ -131,6 +137,7 @@ export class RunStore {
         status: run.status,
         url: run.input.url,
         description: run.input.description,
+        agentMode: run.input.agentMode ?? "computer",
         createdAt: run.createdAt,
         startedAt: run.startedAt,
         finishedAt: run.finishedAt,
@@ -277,7 +284,8 @@ export class RunStore {
         url: row.url,
         description: row.description ?? undefined,
         maxSteps: row.max_steps,
-        maxScreens: row.max_screens
+        maxScreens: row.max_screens,
+        agentMode: normalizeAgentMode(row.agent_mode)
       },
       outputDir: row.output_dir,
       createdAt: row.created_at,
@@ -293,8 +301,8 @@ export class RunStore {
       .prepare(
         [
           "INSERT INTO runs",
-          "(run_id, status, url, description, max_steps, max_screens, output_dir, created_at, started_at, finished_at, error, report_json)",
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          "(run_id, status, url, description, agent_mode, max_steps, max_screens, output_dir, created_at, started_at, finished_at, error, report_json)",
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         ].join(" ")
       )
       .run(
@@ -302,6 +310,7 @@ export class RunStore {
         run.status,
         run.input.url,
         run.input.description ?? null,
+        run.input.agentMode ?? "computer",
         run.input.maxSteps,
         run.input.maxScreens,
         run.outputDir,
@@ -339,6 +348,7 @@ export class RunStore {
         status TEXT NOT NULL,
         url TEXT NOT NULL,
         description TEXT,
+        agent_mode TEXT NOT NULL DEFAULT 'computer',
         max_steps INTEGER NOT NULL,
         max_screens INTEGER NOT NULL,
         output_dir TEXT NOT NULL,
@@ -361,5 +371,14 @@ export class RunStore {
 
       CREATE INDEX IF NOT EXISTS idx_runs_created_at ON runs(created_at DESC);
     `);
+
+    const runColumns = this.db.prepare("PRAGMA table_info(runs)").all() as Array<{ name: string }>;
+    if (!runColumns.some((column) => column.name === "agent_mode")) {
+      this.db.exec("ALTER TABLE runs ADD COLUMN agent_mode TEXT NOT NULL DEFAULT 'computer'");
+    }
   }
+}
+
+function normalizeAgentMode(value: string | null | undefined): CreateRunInput["agentMode"] {
+  return value === "legacy" ? "legacy" : "computer";
 }

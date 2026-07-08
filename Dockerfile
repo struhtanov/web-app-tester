@@ -2,21 +2,24 @@ FROM mcr.microsoft.com/playwright:v1.54.1-noble AS build
 
 WORKDIR /app
 COPY package*.json ./
+COPY client/package*.json ./client/
+COPY server/package*.json ./server/
 RUN npm ci
-COPY tsconfig.json ./
-COPY src ./src
-COPY public ./public
-RUN npm run build
+COPY client ./client
+COPY server ./server
+RUN npm run build && npm run check
 
 FROM mcr.microsoft.com/playwright:v1.54.1-noble
 
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package*.json ./
+COPY client/package*.json ./client/
+COPY server/package*.json ./server/
 RUN npm ci --omit=dev
-COPY --from=build /app/src ./src
-COPY --from=build /app/public ./public
+COPY --from=build /app/server ./server
+COPY --from=build /app/client/dist ./client/dist
 RUN mkdir -p /app/data/runs
 
 EXPOSE 3000
-CMD ["node", "--experimental-strip-types", "src/index.ts"]
+CMD ["node", "--experimental-strip-types", "server/src/index.ts"]

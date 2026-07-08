@@ -14,7 +14,7 @@ export interface CreateAppOptions {
   staticDir?: string;
 }
 
-export function createApp({ runStore, runExecutor, staticDir = path.resolve("public") }: CreateAppOptions): express.Express {
+export function createApp({ runStore, runExecutor, staticDir = path.resolve("client", "dist") }: CreateAppOptions): express.Express {
   const app = express();
 
   app.disable("x-powered-by");

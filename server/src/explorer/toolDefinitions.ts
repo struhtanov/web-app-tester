@@ -130,13 +130,14 @@ export const explorerTools = [
   {
     type: "function",
     name: "finish",
-    description: "Finish exploration and provide the final concise summary.",
+    description: "Finish exploration and provide the final numbered scenario summary.",
     parameters: {
       type: "object",
       properties: {
         summary: {
           type: "string",
-          description: "Concise summary of explored screens and notable issues."
+          description:
+            "User-readable numbered scenario list, e.g. '1. Add a book - failed. Reason: page exception ...'."
         }
       },
       required: ["summary"],

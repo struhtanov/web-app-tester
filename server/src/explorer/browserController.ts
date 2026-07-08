@@ -14,6 +14,17 @@ import type {
 } from "../types.ts";
 import { RunStore } from "../runs/runStore.ts";
 import { evaluateClickGuardrail } from "./guardrails.ts";
+import {
+  computerActionInput,
+  computerActionType,
+  computerScrollDelta,
+  computerTraceMetadata,
+  describeComputerAction,
+  normalizeDragPath,
+  normalizeKey,
+  normalizeMouseButton,
+  type ComputerAction
+} from "./computerActions.ts";
 
 interface BrowserControllerOptions {
   run: ExplorerRun;
@@ -27,6 +38,20 @@ interface ToolResult {
   data?: unknown;
   screenshotPath?: string;
 }
+
+export interface StepScreenshot {
+  step: number;
+  url: string;
+  title: string;
+  screenshotUrl: string;
+  screenshotPath: string;
+  capturedAt: string;
+}
+
+export const browserViewport = {
+  width: 1440,
+  height: 900
+} as const;
 
 export class BrowserController {
   private browser?: Browser;
@@ -49,7 +74,7 @@ export class BrowserController {
     process.env.PLAYWRIGHT_BROWSERS_PATH ??= "0";
     this.browser = await chromium.launch({ headless: true });
     this.context = await this.browser.newContext({
-      viewport: { width: 1440, height: 1000 },
+      viewport: browserViewport,
       deviceScaleFactor: 1
     });
     this.page = await this.context.newPage();
@@ -177,6 +202,57 @@ export class BrowserController {
     };
   }
 
+  async captureStepScreenshot(step: number): Promise<StepScreenshot> {
+    const page = this.getPage();
+    await this.settle();
+    const filename = `step_${step}.png`;
+    const screenshotPath = path.join(this.options.run.outputDir, "screenshots", filename);
+    await page.screenshot({ path: screenshotPath, fullPage: false });
+
+    const screenshot: StepScreenshot = {
+      step,
+      url: page.url(),
+      title: await page.title().catch(() => ""),
+      screenshotUrl: this.screenshotUrl(filename),
+      screenshotPath,
+      capturedAt: new Date().toISOString()
+    };
+
+    this.options.runStore.appendEvent(this.options.run.runId, "step_screenshot", {
+      step: screenshot.step,
+      url: screenshot.url,
+      title: screenshot.title,
+      screenshotUrl: screenshot.screenshotUrl
+    });
+
+    return screenshot;
+  }
+
+  recordVisitedScreenFromStep(screenshot: StepScreenshot, note: string): void {
+    if (this.options.run.report.visitedScreens.length >= this.options.run.input.maxScreens) {
+      return;
+    }
+
+    const screen: VisitedScreen = {
+      screenId: `screen_${this.options.run.report.visitedScreens.length + 1}`,
+      url: screenshot.url,
+      title: screenshot.title,
+      screenshotUrl: screenshot.screenshotUrl,
+      screenshotPath: screenshot.screenshotPath,
+      capturedAt: screenshot.capturedAt,
+      note
+    };
+
+    this.options.run.report.visitedScreens.push(screen);
+    this.options.runStore.appendEvent(this.options.run.runId, "screenshot", {
+      screenId: screen.screenId,
+      url: screen.url,
+      title: screen.title,
+      screenshotUrl: screen.screenshotUrl,
+      note
+    });
+  }
+
   async click(elementId: string, reason: string): Promise<ToolResult> {
     const page = this.getPage();
     const target = page.locator(`[data-web-explorer-id="${cssEscape(elementId)}"]`).first();
@@ -270,6 +346,117 @@ export class BrowserController {
 
   hasReachedStepLimit(): boolean {
     return this.options.run.report.actions.length >= this.options.run.input.maxSteps;
+  }
+
+  actionCount(): number {
+    return this.options.run.report.actions.length;
+  }
+
+  attachStepScreenshotToActions(startIndex: number, screenshotUrl: string): void {
+    for (const action of this.options.run.report.actions.slice(startIndex)) {
+      action.stepScreenshotUrl ??= screenshotUrl;
+    }
+  }
+
+  async readScreenshotBase64(screenshotPath: string): Promise<string> {
+    return fs.readFile(screenshotPath, "base64");
+  }
+
+  async executeComputerAction(action: ComputerAction): Promise<ActionTraceEntry> {
+    const page = this.getPage();
+    const target = describeComputerAction(action);
+
+    try {
+      switch (action.type) {
+        case "click": {
+          if (action.button === "back") {
+            await page.goBack({ waitUntil: "domcontentloaded", timeout: 5000 }).catch(() => undefined);
+            break;
+          }
+
+          if (action.button === "forward") {
+            await page.goForward({ waitUntil: "domcontentloaded", timeout: 5000 }).catch(() => undefined);
+            break;
+          }
+
+          await this.withModifiers(action.keys, async () => {
+            await page.mouse.click(action.x, action.y, { button: normalizeMouseButton(action.button) });
+          });
+          break;
+        }
+        case "double_click":
+          await this.withModifiers(action.keys, async () => {
+            await page.mouse.dblclick(action.x, action.y, { button: normalizeMouseButton(action.button) });
+          });
+          break;
+        case "drag": {
+          const path = normalizeDragPath(action.path);
+          if (path.length < 2) {
+            throw new Error("drag action requires at least two path points");
+          }
+
+          await this.withModifiers(action.keys, async () => {
+            const [[startX, startY], ...rest] = path;
+            await page.mouse.move(startX, startY);
+            await page.mouse.down();
+            for (const [x, y] of rest) {
+              await page.mouse.move(x, y);
+            }
+            await page.mouse.up();
+          });
+          break;
+        }
+        case "keypress":
+          for (const key of action.keys) {
+            await page.keyboard.press(normalizeKey(key));
+          }
+          break;
+        case "move":
+          await this.withModifiers(action.keys, async () => {
+            await page.mouse.move(action.x, action.y);
+          });
+          break;
+        case "screenshot":
+          break;
+        case "scroll": {
+          const { deltaX, deltaY } = computerScrollDelta(action);
+          await this.withModifiers(action.keys, async () => {
+            await page.mouse.move(action.x, action.y);
+            await page.mouse.wheel(deltaX, deltaY);
+          });
+          break;
+        }
+        case "type":
+          await page.keyboard.type(action.text);
+          break;
+        case "wait":
+          await page.waitForTimeout(1000);
+          break;
+      }
+
+      await this.settle();
+      await this.recoverSameOrigin();
+      return this.recordAction(
+        computerActionType(action),
+        target,
+        "ok",
+        undefined,
+        undefined,
+        computerActionInput(action),
+        computerTraceMetadata(action)
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return this.recordAction(
+        computerActionType(action),
+        target,
+        "failed",
+        message,
+        undefined,
+        computerActionInput(action),
+        computerTraceMetadata(action)
+      );
+    }
   }
 
   async screenshotInputMessage(screenshotPath: string, note: string): Promise<Record<string, unknown>> {
@@ -433,8 +620,9 @@ export class BrowserController {
     result: ActionTraceEntry["result"],
     message?: string,
     reason?: string,
-    input?: string
-  ): void {
+    input?: string,
+    metadata: Partial<ActionTraceEntry> = {}
+  ): ActionTraceEntry {
     this.stepCount += 1;
     const action: ActionTraceEntry = {
       step: this.stepCount,
@@ -444,11 +632,32 @@ export class BrowserController {
       result,
       message: message ?? reason,
       url: this.getPage().url(),
-      timestamp: new Date().toISOString()
+      timestamp: new Date().toISOString(),
+      ...metadata
     };
 
     this.options.run.report.actions.push(action);
     this.options.runStore.appendEvent(this.options.run.runId, "action", action);
+    return action;
+  }
+
+  private async withModifiers(keys: string[] | undefined, callback: () => Promise<void>): Promise<void> {
+    const page = this.getPage();
+    const pressedKeys: string[] = [];
+
+    try {
+      for (const key of keys ?? []) {
+        const normalizedKey = normalizeKey(key);
+        await page.keyboard.down(normalizedKey);
+        pressedKeys.push(normalizedKey);
+      }
+
+      await callback();
+    } finally {
+      for (const key of pressedKeys.reverse()) {
+        await page.keyboard.up(key).catch(() => undefined);
+      }
+    }
   }
 
   private async settle(): Promise<void> {

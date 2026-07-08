@@ -6,6 +6,7 @@ export const createRunSchema = z.object({
     return protocol === "http:" || protocol === "https:";
   }, "Only http and https URLs are supported"),
   description: z.string().trim().max(4000).optional(),
-  maxSteps: z.number().int().min(1).max(80).default(20),
-  maxScreens: z.number().int().min(1).max(30).default(8)
+  maxSteps: z.number().int().min(1).max(80).default(50),
+  maxScreens: z.number().int().min(1).max(30).default(8),
+  agentMode: z.enum(["computer", "legacy"]).default("computer")
 });

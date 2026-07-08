@@ -27,7 +27,7 @@ export function loadConfig(entryModuleUrl = import.meta.url): AppConfig {
       : path.join(projectRoot, "data", "runs.sqlite"),
     staticDir: process.env.STATIC_DIR
       ? resolveFromProjectRoot(projectRoot, process.env.STATIC_DIR)
-      : path.join(projectRoot, "public"),
+      : path.join(projectRoot, "client", "dist"),
     publicBaseUrl: process.env.PUBLIC_BASE_URL ?? "",
     openAIModel: process.env.OPENAI_MODEL ?? "gpt-5.5"
   };
@@ -38,11 +38,16 @@ function resolveProjectRoot(entryDir: string): string {
     entryDir,
     path.resolve(entryDir, ".."),
     path.resolve(entryDir, "../.."),
-    process.cwd()
+    process.cwd(),
+    path.resolve(process.cwd(), "..")
   ];
 
   for (const candidate of candidates) {
-    if (fs.existsSync(path.join(candidate, "package.json")) && fs.existsSync(path.join(candidate, "public"))) {
+    const hasWorkspacePackages =
+      fs.existsSync(path.join(candidate, "client", "package.json")) &&
+      fs.existsSync(path.join(candidate, "server", "package.json"));
+
+    if (fs.existsSync(path.join(candidate, "package.json")) && hasWorkspacePackages) {
       return candidate;
     }
   }

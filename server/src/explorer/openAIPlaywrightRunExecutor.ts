@@ -113,6 +113,7 @@ export class OpenAIPlaywrightRunExecutor implements RunExecutor {
       await this.options.runStore.persistReport(run.runId);
       this.options.runStore.appendEvent(run.runId, "run_finished", {
         runId: run.runId,
+        summary: run.report.summary,
         reportUrl: `/runs/${run.runId}/report`
       });
     } catch (error) {
@@ -189,7 +190,10 @@ function buildSystemPrompt(run: ExplorerRun): string {
     "Avoid destructive-looking actions such as delete, remove, checkout, pay, confirm payment, save changes, or logout.",
     "Prefer navigation controls, tabs, menus, dialogs, filters, read-only exploration, and safe create flows.",
     `Stop after at most ${run.input.maxSteps} actions and ${run.input.maxScreens} screenshots.`,
-    "Call finish with a concise summary when you have explored enough or hit limits."
+    "Call finish with a concise user-readable report summary when you have explored enough or hit limits.",
+    "Format the final summary as a numbered scenario list.",
+    "Each line should be: '1. Scenario name - worked.' or '2. Scenario name - failed. Reason: specific error or broken behavior.'",
+    "Mention browser/runtime errors, failed requests, and page exceptions in the relevant scenario reason."
   ].join("\n");
 }
 

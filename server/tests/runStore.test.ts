@@ -14,6 +14,7 @@ describe("RunStore", () => {
     const run = await firstStore.createRun({
       url: "https://example.com",
       description: "Example app",
+      agentMode: "computer",
       maxSteps: 4,
       maxScreens: 2
     });
@@ -48,6 +49,7 @@ describe("RunStore", () => {
       runId: run.runId,
       status: "completed",
       url: "https://example.com",
+      agentMode: "computer",
       screenCount: 1
     });
 

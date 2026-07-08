@@ -1,10 +1,12 @@
 export type RunStatus = "queued" | "running" | "completed" | "failed";
+export type AgentMode = "computer" | "legacy";
 
 export interface CreateRunInput {
   url: string;
   description?: string;
   maxSteps: number;
   maxScreens: number;
+  agentMode?: AgentMode;
 }
 
 export interface BrowserConsoleEntry {
@@ -50,6 +52,13 @@ export interface ActionTraceEntry {
   message?: string;
   url: string;
   timestamp: string;
+  x?: number;
+  y?: number;
+  button?: string;
+  deltaX?: number;
+  deltaY?: number;
+  key?: string;
+  stepScreenshotUrl?: string;
 }
 
 export interface RunReport {
@@ -57,6 +66,7 @@ export interface RunReport {
   status: RunStatus;
   url: string;
   description?: string;
+  agentMode?: AgentMode;
   visitedScreens: VisitedScreen[];
   actions: ActionTraceEntry[];
   consoleErrors: BrowserConsoleEntry[];
@@ -84,6 +94,7 @@ export interface RunSummary {
   status: RunStatus;
   url: string;
   description?: string;
+  agentMode?: AgentMode;
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
@@ -96,7 +107,9 @@ export type RunEventName =
   | "run_queued"
   | "run_started"
   | "observation"
+  | "agent_note"
   | "screenshot"
+  | "step_screenshot"
   | "action"
   | "error_detected"
   | "run_finished"
