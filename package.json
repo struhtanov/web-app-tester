@@ -1,0 +1,33 @@
+{
+  "name": "web-app-explorer-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "PLAYWRIGHT_BROWSERS_PATH=0 node --watch --experimental-strip-types src/index.ts",
+    "setup:browsers": "PLAYWRIGHT_BROWSERS_PATH=0 playwright install chromium",
+    "build": "npm run typecheck",
+    "start": "PLAYWRIGHT_BROWSERS_PATH=0 node --experimental-strip-types src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "better-sqlite3": "^12.11.1",
+    "cors": "^2.8.5",
+    "dotenv": "^17.4.2",
+    "express": "^5.1.0",
+    "openai": "^5.10.2",
+    "playwright": "^1.54.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.3",
+    "@types/node": "^24.0.10",
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.1.1",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}
