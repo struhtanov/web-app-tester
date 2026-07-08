@@ -67,7 +67,7 @@ export function App() {
     event.preventDefault();
     const title = draft.title.trim();
     const author = draft.author.trim();
-    throw new Error("llaa");
+    throw new Error("Some error when adding a book");
 
     if (!title || !author) {
       return;

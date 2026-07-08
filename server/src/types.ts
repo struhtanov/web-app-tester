@@ -61,6 +61,41 @@ export interface ActionTraceEntry {
   stepScreenshotUrl?: string;
 }
 
+export interface RunTokenUsage {
+  model: string;
+  responseCount: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  uncachedInputTokens: number;
+  outputTokens: number;
+  reasoningOutputTokens: number;
+  totalTokens: number;
+}
+
+export interface RunPricing {
+  sourceUrl: string;
+  fetchedAt: string;
+  inputPer1MUsd: number;
+  cachedInputPer1MUsd: number;
+  outputPer1MUsd: number;
+  currency: "USD";
+}
+
+export interface RunCostEstimate {
+  inputUsd: number;
+  cachedInputUsd: number;
+  outputUsd: number;
+  totalUsd: number;
+  currency: "USD";
+}
+
+export interface RunBilling {
+  usage: RunTokenUsage;
+  pricing?: RunPricing;
+  estimatedCost?: RunCostEstimate;
+  note?: string;
+}
+
 export interface RunReport {
   runId: string;
   status: RunStatus;
@@ -72,6 +107,7 @@ export interface RunReport {
   consoleErrors: BrowserConsoleEntry[];
   pageErrors: PageErrorEntry[];
   failedRequests: FailedRequestEntry[];
+  billing?: RunBilling;
   summary: string;
   startedAt: string;
   finishedAt?: string;

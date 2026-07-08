@@ -6,6 +6,7 @@ import {
   normalizeComputerActions,
   type ComputerAction
 } from "./computerActions.ts";
+import { buildRunBilling, UsageAccumulator } from "./runBilling.ts";
 import { RunStore } from "../runs/runStore.ts";
 import type { ActionTraceEntry, ExplorerRun, RunExecutor } from "../types.ts";
 
@@ -73,6 +74,7 @@ export class ComputerUseRunExecutor implements RunExecutor {
 
   async execute(run: ExplorerRun): Promise<void> {
     this.requireApiKeyUnlessClientInjected();
+    const usageAccumulator = new UsageAccumulator(this.options.model);
     const controller = this.createController(run);
 
     this.options.runStore.setStatus(run.runId, "running");
@@ -104,6 +106,7 @@ export class ComputerUseRunExecutor implements RunExecutor {
         tools: computerUseTools() as never,
         parallel_tool_calls: false
       });
+      usageAccumulator.addResponse(response);
 
       let finished = false;
       let iterations = 0;
@@ -142,6 +145,7 @@ export class ComputerUseRunExecutor implements RunExecutor {
             previous_response_id: response.id,
             input: functionOutputs as never
           });
+          usageAccumulator.addResponse(response);
           continue;
         }
 
@@ -207,6 +211,7 @@ export class ComputerUseRunExecutor implements RunExecutor {
               }
             ] as never
           });
+          usageAccumulator.addResponse(response);
         }
       }
 
@@ -214,21 +219,25 @@ export class ComputerUseRunExecutor implements RunExecutor {
         run.report.summary = "Computer exploration finished without a model-provided summary.";
       }
 
+      run.report.billing = await buildRunBilling(this.options.model, usageAccumulator.summary());
       this.options.runStore.setStatus(run.runId, "completed");
       await this.options.runStore.persistReport(run.runId);
       this.options.runStore.appendEvent(run.runId, "run_finished", {
         runId: run.runId,
         summary: run.report.summary,
+        billing: run.report.billing,
         reportUrl: `/runs/${run.runId}/report`
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       run.report.summary = `Computer exploration failed: ${message}`;
+      run.report.billing = await buildRunBilling(this.options.model, usageAccumulator.summary());
       this.options.runStore.setStatus(run.runId, "failed", message);
       await this.options.runStore.persistReport(run.runId).catch(() => undefined);
       this.options.runStore.appendEvent(run.runId, "run_failed", {
         runId: run.runId,
-        message
+        message,
+        billing: run.report.billing
       });
     } finally {
       await controller.close();

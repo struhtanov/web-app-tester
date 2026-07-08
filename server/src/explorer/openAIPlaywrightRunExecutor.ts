@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { explorerTools } from "./toolDefinitions.ts";
 import { BrowserController } from "./browserController.ts";
+import { buildRunBilling, UsageAccumulator } from "./runBilling.ts";
 import { RunStore } from "../runs/runStore.ts";
 import type { ExplorerRun, RunExecutor } from "../types.ts";
 
@@ -27,6 +28,7 @@ export class OpenAIPlaywrightRunExecutor implements RunExecutor {
 
   async execute(run: ExplorerRun): Promise<void> {
     this.requireApiKey();
+    const usageAccumulator = new UsageAccumulator(this.options.model);
     const controller = new BrowserController({
       run,
       runStore: this.options.runStore,
@@ -74,6 +76,7 @@ export class OpenAIPlaywrightRunExecutor implements RunExecutor {
           tools: explorerTools as never,
           parallel_tool_calls: false
         });
+        usageAccumulator.addResponse(response);
 
         const output = Array.isArray(response.output) ? (response.output as unknown[]) : [];
         input = input.concat(output);
@@ -109,21 +112,25 @@ export class OpenAIPlaywrightRunExecutor implements RunExecutor {
         run.report.summary = "Exploration finished without a model-provided summary.";
       }
 
+      run.report.billing = await buildRunBilling(this.options.model, usageAccumulator.summary());
       this.options.runStore.setStatus(run.runId, "completed");
       await this.options.runStore.persistReport(run.runId);
       this.options.runStore.appendEvent(run.runId, "run_finished", {
         runId: run.runId,
         summary: run.report.summary,
+        billing: run.report.billing,
         reportUrl: `/runs/${run.runId}/report`
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       run.report.summary = `Exploration failed: ${message}`;
+      run.report.billing = await buildRunBilling(this.options.model, usageAccumulator.summary());
       this.options.runStore.setStatus(run.runId, "failed", message);
       await this.options.runStore.persistReport(run.runId).catch(() => undefined);
       this.options.runStore.appendEvent(run.runId, "run_failed", {
         runId: run.runId,
-        message
+        message,
+        billing: run.report.billing
       });
     } finally {
       await controller.close();

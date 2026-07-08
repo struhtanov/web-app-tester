@@ -51,11 +51,47 @@ interface Report {
   status: RunStatus;
   agentMode?: AgentMode;
   summary?: string;
+  billing?: RunBilling;
   visitedScreens?: Screenshot[];
   actions?: ActionTrace[];
   consoleErrors?: BrowserError[];
   pageErrors?: BrowserError[];
   failedRequests?: BrowserError[];
+}
+
+interface RunTokenUsage {
+  model: string;
+  responseCount: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  uncachedInputTokens: number;
+  outputTokens: number;
+  reasoningOutputTokens: number;
+  totalTokens: number;
+}
+
+interface RunPricing {
+  sourceUrl: string;
+  fetchedAt: string;
+  inputPer1MUsd: number;
+  cachedInputPer1MUsd: number;
+  outputPer1MUsd: number;
+  currency: "USD";
+}
+
+interface RunCostEstimate {
+  inputUsd: number;
+  cachedInputUsd: number;
+  outputUsd: number;
+  totalUsd: number;
+  currency: "USD";
+}
+
+interface RunBilling {
+  usage: RunTokenUsage;
+  pricing?: RunPricing;
+  estimatedCost?: RunCostEstimate;
+  note?: string;
 }
 
 interface ActionTrace {
@@ -102,6 +138,7 @@ function App() {
   ]);
   const [screenshots, setScreenshots] = useState<Screenshot[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
+  const [billing, setBilling] = useState<RunBilling>();
   const [isStarting, setIsStarting] = useState(false);
   const eventSourceRef = useRef<EventSource | null>(null);
   const chatFeedRef = useRef<HTMLDivElement>(null);
@@ -206,6 +243,7 @@ function App() {
     }
 
     if (eventName === "run_finished") {
+      setBilling((data.billing as RunBilling | undefined) ?? undefined);
       setStatus("Completed");
       setIsStarting(false);
       eventSourceRef.current?.close();
@@ -213,6 +251,7 @@ function App() {
     }
 
     if (eventName === "run_failed") {
+      setBilling((data.billing as RunBilling | undefined) ?? undefined);
       setStatus("Failed");
       addError(data.message ?? "Run failed");
       setIsStarting(false);
@@ -293,6 +332,7 @@ function App() {
 
   function renderReport(report: Report) {
     setStatus(capitalize(report.status ?? "unknown"));
+    setBilling(report.billing);
     addMessage("assistant", "Loaded run", `Showing the saved transcript for ${report.url}.`);
 
     if (report.summary) {
@@ -329,6 +369,7 @@ function App() {
     setMessages([]);
     setScreenshots([]);
     setErrors([]);
+    setBilling(undefined);
   }
 
   function clearRunView() {
@@ -336,6 +377,7 @@ function App() {
     setMessages([]);
     setScreenshots([]);
     setErrors([]);
+    setBilling(undefined);
   }
 
   const reportUrl = selectedRunId ? `/runs/${selectedRunId}/report` : undefined;
@@ -413,9 +455,35 @@ function App() {
             </Button>
           </div>
 
+          <div className="mt-3 flex items-center gap-2">
+            <span className="text-sm font-semibold">Mode</span>
+            <div className="inline-flex rounded-md border bg-muted p-1">
+              <button
+                type="button"
+                onClick={() => setAgentMode("computer")}
+                className={cn(
+                  "rounded px-3 py-1.5 text-sm font-semibold transition-colors",
+                  agentMode === "computer" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
+                )}
+              >
+                Computer
+              </button>
+              <button
+                type="button"
+                onClick={() => setAgentMode("legacy")}
+                className={cn(
+                  "rounded px-3 py-1.5 text-sm font-semibold transition-colors",
+                  agentMode === "legacy" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent"
+                )}
+              >
+                Playwright
+              </button>
+            </div>
+          </div>
+
           <details className="mt-4">
             <summary className="cursor-pointer text-sm font-bold text-primary">Advanced</summary>
-            <div className="mt-3 grid gap-3 md:grid-cols-4">
+            <div className="mt-3 grid gap-3 md:grid-cols-3">
               <label className="grid gap-1.5 md:col-span-2">
                 <span className="text-sm font-semibold">Description</span>
                 <Textarea
@@ -423,17 +491,6 @@ function App() {
                   onChange={(event) => setDescription(event.target.value)}
                   placeholder="Admin dashboard with projects, settings, and user management"
                 />
-              </label>
-              <label className="grid gap-1.5">
-                <span className="text-sm font-semibold">Agent</span>
-                <select
-                  value={agentMode}
-                  onChange={(event) => setAgentMode(event.target.value as AgentMode)}
-                  className="h-10 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <option value="computer">Computer</option>
-                  <option value="legacy">Legacy</option>
-                </select>
               </label>
               <div className="grid grid-cols-2 gap-3">
                 <label className="grid gap-1.5">
@@ -475,6 +532,47 @@ function App() {
             <StatusCell label="Run ID" value={selectedRunId ?? "None"} />
             <StatusCell label="Screenshots" value={String(screenshots.length)} />
             <StatusCell label="Errors" value={String(errors.length)} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Usage & Cost</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {billing ? (
+              <div className="space-y-2 text-sm">
+                <MetricRow label="Model" value={billing.usage.model} />
+                <MetricRow label="Responses" value={formatInteger(billing.usage.responseCount)} />
+                <MetricRow label="Input tokens" value={formatInteger(billing.usage.inputTokens)} />
+                <MetricRow label="Cached input" value={formatInteger(billing.usage.cachedInputTokens)} />
+                <MetricRow label="Output tokens" value={formatInteger(billing.usage.outputTokens)} />
+                {billing.usage.reasoningOutputTokens > 0 ? (
+                  <MetricRow label="Reasoning output" value={formatInteger(billing.usage.reasoningOutputTokens)} />
+                ) : null}
+                <MetricRow label="Total tokens" value={formatInteger(billing.usage.totalTokens)} />
+                {billing.estimatedCost ? (
+                  <MetricRow label="Estimated cost" value={formatUsd(billing.estimatedCost.totalUsd)} emphasis />
+                ) : null}
+                {billing.pricing ? (
+                  <p className="pt-1 text-xs text-muted-foreground">
+                    Live pricing from{" "}
+                    <a
+                      href={billing.pricing.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-primary underline underline-offset-2"
+                    >
+                      OpenAI docs
+                    </a>{" "}
+                    ({new Date(billing.pricing.fetchedAt).toLocaleString()}).
+                  </p>
+                ) : null}
+                {billing.note ? <p className="pt-1 text-xs text-muted-foreground">{billing.note}</p> : null}
+              </div>
+            ) : (
+              <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">No usage data yet.</p>
+            )}
           </CardContent>
         </Card>
 
@@ -591,6 +689,15 @@ function StatusCell({ label, value }: { label: string; value: string }) {
   );
 }
 
+function MetricRow({ label, value, emphasis = false }: { label: string; value: string; emphasis?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={cn("font-semibold text-foreground", emphasis && "text-base font-black")}>{value}</span>
+    </div>
+  );
+}
+
 function shouldShowAction(action: ActionTrace) {
   const type = String(action.type ?? "");
   return action.result === "failed" || action.result === "blocked" || !type.startsWith("computer_");
@@ -649,6 +756,19 @@ function capitalize(value: string) {
   }
 
   return `${value.slice(0, 1).toUpperCase()}${value.slice(1)}`;
+}
+
+function formatInteger(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+function formatUsd(value: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 6
+  }).format(value);
 }
 
 export default App;
