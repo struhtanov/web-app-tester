@@ -49,8 +49,8 @@ export interface StepScreenshot {
 }
 
 export const browserViewport = {
-  width: 1440,
-  height: 900
+  width: 1024,
+  height: 640
 } as const;
 
 export class BrowserController {

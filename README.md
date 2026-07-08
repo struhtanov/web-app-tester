@@ -1,6 +1,6 @@
 # Web App Explorer Service
 
-Local Node.js/TypeScript service that explores public SPAs with Playwright Chromium and an OpenAI Responses API tool loop.
+Local Node.js/TypeScript service that explores public SPAs with Playwright Chromium and the OpenAI Responses API.
 
 Docker support exists, but the current development flow is local-first.
 
@@ -21,12 +21,30 @@ Open `http://localhost:3000` in a browser. The client lets you create a run, wat
 - `GET /runs/:runId/report` returns the final report.
 - `GET /runs/:runId/screenshots/:filename` serves screenshots.
 
+`POST /runs` accepts:
+
+```json
+{
+  "url": "https://example.com",
+  "description": "Optional context for the agent",
+  "maxSteps": 50,
+  "maxScreens": 8,
+  "agentMode": "computer"
+}
+```
+
+Defaults and limits:
+
+- `maxSteps`: default `50`, range `1..80`
+- `maxScreens`: default `8`, range `1..30`
+- `agentMode`: `"computer"` (default) or `"legacy"`
+
 Example:
 
 ```bash
 curl -X POST http://localhost:3000/runs \
   -H 'content-type: application/json' \
-  -d '{"url":"https://example.com","description":"Example landing page","maxSteps":10,"maxScreens":4}'
+  -d '{"url":"https://example.com","description":"Example landing page","maxSteps":10,"maxScreens":4,"agentMode":"computer"}'
 ```
 
 Then stream events:
@@ -34,6 +52,13 @@ Then stream events:
 ```bash
 curl -N http://localhost:3000/runs/run_.../events
 ```
+
+## Agent Modes
+
+- `computer` (default): screenshot-first loop using OpenAI built-in `computer` actions.
+- `legacy`: custom Playwright tool loop (`observe_page`, `click`, `type`, `press`, `scroll`, etc.).
+
+If your selected model does not support the `computer` tool, use `agentMode: "legacy"` or switch to a model that supports computer use.
 
 ## Local Development
 
